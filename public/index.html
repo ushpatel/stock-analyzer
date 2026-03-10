@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stock Technical Analysis - Buy/Sell Decision Maker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root {
+  --bg: #0d1117;
+  --card: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-dim: #8b949e;
+  --green: #3fb950;
+  --red: #f85149;
+  --yellow: #d29922;
+  --blue: #58a6ff;
+  --purple: #bc8cff;
+  --accent: #1f6feb;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+
+/* Header */
+.header { background:var(--card); border-bottom:1px solid var(--border); padding:16px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+.header h1 { font-size:20px; font-weight:600; white-space:nowrap; }
+.header h1 span { color:var(--blue); }
+
+/* API Setup */
+.api-bar { background:var(--card); border-bottom:1px solid var(--border); padding:12px 24px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; }
+.api-bar label { color:var(--text-dim); white-space:nowrap; }
+.api-bar input { background:#0d1117; border:1px solid var(--border); color:var(--text); padding:6px 10px; border-radius:6px; font-size:13px; width:200px; }
+.api-bar a { color:var(--blue); text-decoration:none; font-size:12px; }
+.api-bar a:hover { text-decoration:underline; }
+.api-bar .separator { width:1px; height:20px; background:var(--border); }
+.api-bar .status-dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+.api-bar .status-dot.ok { background:var(--green); }
+.api-bar .status-dot.warn { background:var(--yellow); }
+
+/* Input area */
+.input-area { padding:20px 24px; background:var(--card); border-bottom:1px solid var(--border); }
+.input-row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+.input-group { flex:1; min-width:300px; }
+.input-group label { display:block; font-size:13px; color:var(--text-dim); margin-bottom:6px; }
+.input-group input { width:100%; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:10px 14px; border-radius:8px; font-size:15px; letter-spacing:1px; text-transform:uppercase; }
+.input-group input:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(31,111,235,0.2); }
+.input-group input::placeholder { text-transform:none; letter-spacing:normal; color:var(--text-dim); }
+.btn { padding:10px 24px; border:none; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; transition:all 0.2s; white-space:nowrap; }
+.btn-primary { background:var(--accent); color:#fff; }
+.btn-primary:hover { background:#388bfd; }
+.btn-primary:disabled { opacity:0.5; cursor:not-allowed; }
+.btn-secondary { background:var(--border); color:var(--text); }
+.btn-secondary:hover { background:#484f58; }
+.timeframe-btns { display:flex; gap:4px; margin-left:auto; }
+.timeframe-btns button { padding:6px 12px; font-size:12px; border:1px solid var(--border); background:transparent; color:var(--text-dim); border-radius:6px; cursor:pointer; }
+.timeframe-btns button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+
+/* Loading */
+.loading-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:1000; justify-content:center; align-items:center; }
+.loading-overlay.active { display:flex; }
+.spinner { width:48px; height:48px; border:4px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:spin 0.8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.loading-text { color:var(--text); margin-top:16px; font-size:15px; text-align:center; }
+
+/* Results container */
+.results { padding:24px; }
+.ticker-report { margin-bottom:40px; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--card); }
+.ticker-header { padding:20px 24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); }
+.ticker-symbol { font-size:28px; font-weight:700; }
+.ticker-name { color:var(--text-dim); font-size:14px; margin-left:12px; }
+.ticker-price { text-align:right; }
+.ticker-price .price { font-size:28px; font-weight:700; }
+.ticker-price .change { font-size:14px; margin-top:2px; }
+.positive { color:var(--green); }
+.negative { color:var(--red); }
+.neutral { color:var(--yellow); }
+
+/* Verdict banner */
+.verdict-banner { padding:16px 24px; display:flex; align-items:center; gap:16px; font-size:18px; font-weight:700; }
+.verdict-banner.buy { background:rgba(63,185,80,0.12); color:var(--green); border-bottom:2px solid var(--green); }
+.verdict-banner.sell { background:rgba(248,81,73,0.12); color:var(--red); border-bottom:2px solid var(--red); }
+.verdict-banner.hold { background:rgba(210,153,34,0.12); color:var(--yellow); border-bottom:2px solid var(--yellow); }
+.verdict-icon { font-size:32px; }
+.verdict-score { margin-left:auto; font-size:14px; font-weight:400; color:var(--text-dim); }
+
+/* Grid layout */
+.report-grid { display:grid; grid-template-columns:1fr 1fr; gap:0; }
+.report-grid > * { border-bottom:1px solid var(--border); padding:20px 24px; }
+.report-grid > *:nth-child(odd) { border-right:1px solid var(--border); }
+.full-width { grid-column:1 / -1; border-right:none !important; }
+.section-title { font-size:14px; font-weight:600; color:var(--blue); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:12px; }
+
+/* Chart containers */
+.chart-container { position:relative; width:100%; height:350px; }
+.chart-container.small { height:200px; }
+
+/* Indicators table */
+.ind-table { width:100%; font-size:13px; border-collapse:collapse; }
+.ind-table th { text-align:left; color:var(--text-dim); font-weight:500; padding:6px 8px; border-bottom:1px solid var(--border); }
+.ind-table td { padding:8px; border-bottom:1px solid rgba(48,54,61,0.5); }
+.signal-badge { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; text-transform:uppercase; }
+.signal-badge.buy { background:rgba(63,185,80,0.15); color:var(--green); }
+.signal-badge.sell { background:rgba(248,81,73,0.15); color:var(--red); }
+.signal-badge.neutral { background:rgba(210,153,34,0.15); color:var(--yellow); }
+
+/* Support/Resistance levels */
+.level-bar { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; }
+.level-bar .label { width:30px; font-weight:600; font-size:11px; }
+.level-bar .bar { flex:1; height:8px; border-radius:4px; position:relative; }
+.level-bar .price-tag { font-weight:600; min-width:70px; text-align:right; }
+.support-bar { background:rgba(63,185,80,0.3); }
+.resistance-bar { background:rgba(248,81,73,0.3); }
+.current-bar { background:rgba(88,166,255,0.3); }
+
+/* News & Insider */
+.news-item { padding:10px 0; border-bottom:1px solid rgba(48,54,61,0.4); }
+.news-item:last-child { border-bottom:none; }
+.news-item a { color:var(--blue); text-decoration:none; font-size:14px; font-weight:500; }
+.news-item a:hover { text-decoration:underline; }
+.news-meta { font-size:12px; color:var(--text-dim); margin-top:4px; }
+.insider-row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid rgba(48,54,61,0.4); font-size:13px; }
+.insider-row:last-child { border-bottom:none; }
+
+/* Risk/Reward box */
+.rr-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+.rr-card { background:#0d1117; border-radius:8px; padding:14px; text-align:center; }
+.rr-card .label { font-size:11px; color:var(--text-dim); text-transform:uppercase; margin-bottom:6px; }
+.rr-card .value { font-size:20px; font-weight:700; }
+
+/* Analysis text */
+.analysis-text { font-size:14px; line-height:1.7; color:var(--text); }
+.analysis-text p { margin-bottom:10px; }
+.analysis-text strong { color:var(--blue); }
+
+/* How to read */
+.how-to-read { background:#0d1117; border-radius:8px; padding:16px; font-size:13px; line-height:1.6; color:var(--text-dim); }
+.how-to-read h4 { color:var(--text); margin-bottom:8px; font-size:13px; }
+.how-to-read .legend-item { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+.legend-color { width:16px; height:4px; border-radius:2px; }
+
+/* Export btns */
+.export-bar { padding:16px 24px; border-top:1px solid var(--border); display:flex; gap:8px; justify-content:flex-end; }
+
+/* Responsive */
+@media (max-width:768px) {
+  .report-grid { grid-template-columns:1fr; }
+  .report-grid > *:nth-child(odd) { border-right:none; }
+  .rr-grid { grid-template-columns:1fr; }
+  .header, .api-bar, .input-area { padding:12px 16px; }
+}
+
+/* No results */
+.empty-state { text-align:center; padding:80px 24px; color:var(--text-dim); }
+.empty-state .icon { font-size:48px; margin-bottom:16px; }
+.empty-state h2 { color:var(--text); margin-bottom:8px; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width:8px; }
+::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:4px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1><span>&#9670;</span> Buy / Sell Decision Maker</h1>
+  <div class="timeframe-btns">
+    <button class="active" data-tf="daily" onclick="setTimeframe('daily',this)">Daily</button>
+    <button data-tf="weekly" onclick="setTimeframe('weekly',this)">Weekly</button>
+  </div>
+</div>
+
+<div class="api-bar">
+  <span class="status-dot ok" id="statusDot"></span>
+  <label>Price Data: Twelve Data API</label>
+  <div class="separator"></div>
+  <label>News &amp; Insider: Finnhub API</label>
+  <div class="separator"></div>
+  <span id="apiStatus" style="color:var(--text-dim);font-size:12px">Ready &mdash; API keys configured in server.py</span>
+</div>
+
+<div class="input-area">
+  <div class="input-row">
+    <div class="input-group">
+      <label>Enter stock ticker(s) separated by commas</label>
+      <input type="text" id="tickerInput" placeholder="e.g. AAPL, MSFT, TSLA, NVDA" autofocus>
+    </div>
+    <button class="btn btn-primary" id="analyzeBtn" onclick="runAnalysis()">Analyze</button>
+    <button class="btn btn-secondary" onclick="clearResults()">Clear</button>
+  </div>
+</div>
+
+<div class="loading-overlay" id="loading">
+  <div style="text-align:center">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loadingText">Fetching data...</div>
+  </div>
+</div>
+
+<div class="results" id="results">
+  <div class="empty-state" id="emptyState">
+    <div class="icon">&#128200;</div>
+    <h2>Enter tickers above to begin analysis</h2>
+    <p>Get technical analysis with buy/sell signals, charts, news, and insider activity</p>
+  </div>
+</div>
+
+<script>
+// ===== CONFIG =====
+let TIMEFRAME = 'daily';
+const CHART_COLORS = {
+  price: '#58a6ff',
+  sma20: '#d29922',
+  sma50: '#bc8cff',
+  sma200: '#f0883e',
+  bbUpper: 'rgba(63,185,80,0.4)',
+  bbLower: 'rgba(248,81,73,0.4)',
+  bbFill: 'rgba(88,166,255,0.05)',
+  volume: 'rgba(88,166,255,0.3)',
+  volUp: 'rgba(63,185,80,0.5)',
+  volDown: 'rgba(248,81,73,0.5)',
+  macdLine: '#58a6ff',
+  signalLine: '#f0883e',
+  histogram: '#3fb950',
+  rsi: '#bc8cff',
+};
+
+function setTimeframe(tf, btn) {
+  TIMEFRAME = tf;
+  document.querySelectorAll('.timeframe-btns button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// ===== TECHNICAL INDICATOR CALCULATIONS =====
+function calcSMA(data, period) {
+  const result = [];
+  for (let i = 0; i < data.length; i++) {
+    if (i < period - 1) { result.push(null); continue; }
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) sum += data[j];
+    result.push(sum / period);
+  }
+  return result;
+}
+
+function calcEMA(data, period) {
+  const result = [];
+  const k = 2 / (period + 1);
+  let ema = null;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === null) { result.push(null); continue; }
+    if (ema === null) {
+      // Use SMA for first value
+      if (i >= period - 1) {
+        let sum = 0;
+        for (let j = i - period + 1; j <= i; j++) sum += data[j];
+        ema = sum / period;
+      }
+      result.push(ema);
+    } else {
+      ema = data[i] * k + ema * (1 - k);
+      result.push(ema);
+    }
+  }
+  return result;
+}
+
+function calcRSI(closes, period = 14) {
+  const rsi = [];
+  let gains = 0, losses = 0;
+  for (let i = 0; i < closes.length; i++) {
+    if (i === 0) { rsi.push(null); continue; }
+    const change = closes[i] - closes[i - 1];
+    if (i <= period) {
+      if (change > 0) gains += change; else losses -= change;
+      if (i < period) { rsi.push(null); continue; }
+      const avgGain = gains / period;
+      const avgLoss = losses / period;
+      rsi.push(avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss));
+      gains = gains; losses = losses; // store for smoothing
+    } else {
+      const change = closes[i] - closes[i - 1];
+      const gain = change > 0 ? change : 0;
+      const loss = change < 0 ? -change : 0;
+      // Smoothed
+      const prevRSI = rsi[rsi.length - 1] || 50;
+      const prevAvgGain = prevRSI === 100 ? gain : (100 / (100 - prevRSI) - 1) > 0 ? gain : gain;
+      // Simpler: running avg
+      const avgGain2 = (gains * (period - 1) + gain) / period;
+      const avgLoss2 = (losses * (period - 1) + loss) / period;
+      gains = avgGain2; losses = avgLoss2;
+      rsi.push(avgLoss2 === 0 ? 100 : 100 - 100 / (1 + avgGain2 / avgLoss2));
+    }
+  }
+  return rsi;
+}
+
+function calcMACD(closes) {
+  const ema12 = calcEMA(closes, 12);
+  const ema26 = calcEMA(closes, 26);
+  const macdLine = ema12.map((v, i) => (v !== null && ema26[i] !== null) ? v - ema26[i] : null);
+  const signalLine = calcEMA(macdLine.filter(v => v !== null), 9);
+  // Pad signal line
+  const padded = [];
+  let si = 0;
+  for (let i = 0; i < macdLine.length; i++) {
+    if (macdLine[i] === null) padded.push(null);
+    else { padded.push(signalLine[si] || null); si++; }
+  }
+  const histogram = macdLine.map((v, i) => (v !== null && padded[i] !== null) ? v - padded[i] : null);
+  return { macdLine, signalLine: padded, histogram };
+}
+
+function calcBollingerBands(closes, period = 20, mult = 2) {
+  const sma = calcSMA(closes, period);
+  const upper = [], lower = [];
+  for (let i = 0; i < closes.length; i++) {
+    if (sma[i] === null) { upper.push(null); lower.push(null); continue; }
+    let sumSq = 0;
+    for (let j = i - period + 1; j <= i; j++) sumSq += Math.pow(closes[j] - sma[i], 2);
+    const std = Math.sqrt(sumSq / period);
+    upper.push(sma[i] + mult * std);
+    lower.push(sma[i] - mult * std);
+  }
+  return { upper, middle: sma, lower };
+}
+
+function calcVWAP(closes, volumes, highs, lows) {
+  const vwap = [];
+  let cumVol = 0, cumTP = 0;
+  for (let i = 0; i < closes.length; i++) {
+    const tp = (highs[i] + lows[i] + closes[i]) / 3;
+    cumVol += volumes[i];
+    cumTP += tp * volumes[i];
+    vwap.push(cumVol > 0 ? cumTP / cumVol : closes[i]);
+  }
+  return vwap;
+}
+
+function findSupportResistance(closes, highs, lows) {
+  const levels = [];
+  const lookback = Math.min(20, Math.floor(closes.length / 3));
+  // Find local minima and maxima
+  for (let i = lookback; i < closes.length - lookback; i++) {
+    let isHigh = true, isLow = true;
+    for (let j = i - lookback; j <= i + lookback; j++) {
+      if (j === i) continue;
+      if (highs[j] >= highs[i]) isHigh = false;
+      if (lows[j] <= lows[i]) isLow = false;
+    }
+    if (isHigh) levels.push({ type: 'resistance', price: highs[i], idx: i });
+    if (isLow) levels.push({ type: 'support', price: lows[i], idx: i });
+  }
+  // Cluster nearby levels
+  levels.sort((a, b) => a.price - b.price);
+  const clustered = [];
+  for (const level of levels) {
+    const existing = clustered.find(c => Math.abs(c.price - level.price) / level.price < 0.015);
+    if (existing) { existing.count++; existing.price = (existing.price + level.price) / 2; }
+    else clustered.push({ ...level, count: 1 });
+  }
+  // Top levels by significance
+  clustered.sort((a, b) => b.count - a.count);
+  const currentPrice = closes[closes.length - 1];
+  const supports = clustered.filter(l => l.price < currentPrice).slice(0, 3);
+  const resistances = clustered.filter(l => l.price > currentPrice).slice(0, 3);
+  supports.sort((a, b) => b.price - a.price);
+  resistances.sort((a, b) => a.price - b.price);
+  return { supports, resistances };
+}
+
+function generateSignals(closes, volumes, highs, lows, dates) {
+  const n = closes.length;
+  const current = closes[n - 1];
+  const sma20 = calcSMA(closes, 20);
+  const sma50 = calcSMA(closes, 50);
+  const sma200 = calcSMA(closes, 200);
+  const rsi = calcRSI(closes);
+  const macd = calcMACD(closes);
+  const bb = calcBollingerBands(closes);
+  const vwap = calcVWAP(closes, volumes, highs, lows);
+  const sr = findSupportResistance(closes, highs, lows);
+
+  const signals = [];
+  let score = 0;
+
+  // -- Moving Average Signals --
+  const s20 = sma20[n - 1], s50 = sma50[n - 1], s200 = sma200[n - 1];
+  if (s20) {
+    const sig = current > s20 ? 'buy' : 'sell';
+    signals.push({ name: 'Price vs SMA 20', value: `$${s20.toFixed(2)}`, signal: sig, detail: `Price ${sig === 'buy' ? 'above' : 'below'} 20-day SMA` });
+    score += sig === 'buy' ? 1 : -1;
+  }
+  if (s50) {
+    const sig = current > s50 ? 'buy' : 'sell';
+    signals.push({ name: 'Price vs SMA 50', value: `$${s50.toFixed(2)}`, signal: sig, detail: `Price ${sig === 'buy' ? 'above' : 'below'} 50-day SMA` });
+    score += sig === 'buy' ? 1.5 : -1.5;
+  }
+  if (s200) {
+    const sig = current > s200 ? 'buy' : 'sell';
+    signals.push({ name: 'Price vs SMA 200', value: `$${s200.toFixed(2)}`, signal: sig, detail: `Price ${sig === 'buy' ? 'above' : 'below'} 200-day SMA` });
+    score += sig === 'buy' ? 2 : -2;
+  }
+  // Golden/Death Cross
+  if (s50 && s200) {
+    if (s50 > s200) {
+      signals.push({ name: 'Golden Cross', value: 'SMA50 > SMA200', signal: 'buy', detail: 'Bullish long-term trend confirmation' });
+      score += 2;
+    } else {
+      signals.push({ name: 'Death Cross', value: 'SMA50 < SMA200', signal: 'sell', detail: 'Bearish long-term trend warning' });
+      score -= 2;
+    }
+  }
+
+  // -- RSI --
+  const rsiVal = rsi[n - 1];
+  if (rsiVal !== null) {
+    let sig = 'neutral';
+    if (rsiVal < 30) { sig = 'buy'; score += 2; }
+    else if (rsiVal > 70) { sig = 'sell'; score -= 2; }
+    else if (rsiVal < 40) { sig = 'buy'; score += 0.5; }
+    else if (rsiVal > 60) { sig = 'sell'; score -= 0.5; }
+    signals.push({ name: 'RSI (14)', value: rsiVal.toFixed(1), signal: sig, detail: rsiVal < 30 ? 'Oversold - potential bounce' : rsiVal > 70 ? 'Overbought - potential pullback' : 'Neutral zone' });
+  }
+
+  // -- MACD --
+  const macdVal = macd.macdLine[n - 1];
+  const sigVal = macd.signalLine[n - 1];
+  const histVal = macd.histogram[n - 1];
+  if (macdVal !== null && sigVal !== null) {
+    const sig = macdVal > sigVal ? 'buy' : 'sell';
+    signals.push({ name: 'MACD', value: macdVal.toFixed(3), signal: sig, detail: sig === 'buy' ? 'MACD above signal line - bullish momentum' : 'MACD below signal line - bearish momentum' });
+    score += sig === 'buy' ? 1.5 : -1.5;
+    // Histogram direction
+    const prevHist = macd.histogram[n - 2];
+    if (histVal !== null && prevHist !== null) {
+      const increasing = Math.abs(histVal) > Math.abs(prevHist);
+      if (histVal > 0 && increasing) score += 0.5;
+      if (histVal < 0 && increasing) score -= 0.5;
+    }
+  }
+
+  // -- Bollinger Bands --
+  const bbU = bb.upper[n - 1], bbL = bb.lower[n - 1], bbM = bb.middle[n - 1];
+  if (bbU && bbL) {
+    let sig = 'neutral';
+    const bbWidth = (bbU - bbL) / bbM;
+    if (current <= bbL) { sig = 'buy'; score += 1.5; }
+    else if (current >= bbU) { sig = 'sell'; score -= 1.5; }
+    signals.push({ name: 'Bollinger Bands', value: `$${bbL.toFixed(2)} - $${bbU.toFixed(2)}`, signal: sig, detail: current <= bbL ? 'Price at lower band - potential oversold' : current >= bbU ? 'Price at upper band - potential overbought' : `Price within bands (width: ${(bbWidth * 100).toFixed(1)}%)` });
+  }
+
+  // -- Volume Analysis -- (skip last bar if volume is 0, e.g. incomplete trading day)
+  const lastVol = volumes[n - 1] > 0 ? volumes[n - 1] : volumes[n - 2];
+  const volSlice = volumes.slice(-21, -1).filter(v => v > 0); // exclude last bar for avg
+  const avgVol = volSlice.length > 0 ? volSlice.reduce((a, b) => a + b, 0) / volSlice.length : 1;
+  const volRatio = avgVol > 0 ? lastVol / avgVol : 0;
+  const priceChange = closes[n - 1] - closes[n - 2];
+  let volSig = 'neutral';
+  if (volRatio > 1.5 && priceChange > 0) { volSig = 'buy'; score += 1; }
+  else if (volRatio > 1.5 && priceChange < 0) { volSig = 'sell'; score -= 1; }
+  else if (volRatio < 0.5) { volSig = 'neutral'; } // low volume = weak move
+  signals.push({ name: 'Volume', value: `${volRatio.toFixed(1)}x avg (${(lastVol/1e6).toFixed(1)}M)`, signal: volSig, detail: volRatio > 1.5 ? `High volume ${priceChange > 0 ? 'on up move - bullish confirmation' : 'on down move - bearish confirmation'}` : volRatio < 0.5 ? 'Low volume - weak conviction in move' : 'Normal volume' });
+
+  // -- EMA Cross (12/26) --
+  const ema12 = calcEMA(closes, 12);
+  const ema26 = calcEMA(closes, 26);
+  const e12 = ema12[n - 1], e26 = ema26[n - 1];
+  if (e12 && e26) {
+    const sig = e12 > e26 ? 'buy' : 'sell';
+    const prevE12 = ema12[n - 2], prevE26 = ema26[n - 2];
+    const crossed = prevE12 && prevE26 && ((prevE12 <= prevE26 && e12 > e26) || (prevE12 >= prevE26 && e12 < e26));
+    signals.push({ name: 'EMA Cross (12/26)', value: `${e12.toFixed(2)} / ${e26.toFixed(2)}`, signal: sig, detail: crossed ? `Fresh ${sig === 'buy' ? 'bullish' : 'bearish'} EMA crossover!` : `EMA 12 ${sig === 'buy' ? 'above' : 'below'} EMA 26` });
+    score += sig === 'buy' ? 1 : -1;
+    if (crossed) score += sig === 'buy' ? 1 : -1; // extra weight for fresh cross
+  }
+
+  // -- VWAP --
+  const vwapVal = vwap[n - 1];
+  if (vwapVal) {
+    const sig = current > vwapVal ? 'buy' : 'sell';
+    signals.push({ name: 'VWAP', value: `$${vwapVal.toFixed(2)}`, signal: sig, detail: `Price ${sig === 'buy' ? 'above' : 'below'} VWAP` });
+    score += sig === 'buy' ? 0.5 : -0.5;
+  }
+
+  // Determine verdict
+  let verdict = 'hold', confidence = 'Medium';
+  const maxScore = 14; // updated for EMA cross
+  const pct = (score / maxScore) * 100;
+  if (pct > 25) { verdict = 'buy'; confidence = pct > 55 ? 'High' : 'Medium'; }
+  else if (pct < -25) { verdict = 'sell'; confidence = pct < -55 ? 'High' : 'Medium'; }
+
+  // Risk / Reward
+  const nearestSupport = sr.supports.length > 0 ? sr.supports[0].price : current * 0.95;
+  const nearestResistance = sr.resistances.length > 0 ? sr.resistances[0].price : current * 1.05;
+  const risk = current - nearestSupport;
+  const reward = nearestResistance - current;
+  const rrRatio = risk > 0 ? (reward / risk).toFixed(2) : 'N/A';
+
+  return {
+    signals, score, verdict, confidence, pct,
+    sma20, sma50, sma200, rsi, macd, bb, vwap, sr,
+    risk: { support: nearestSupport, resistance: nearestResistance, risk, reward, ratio: rrRatio },
+    avgVol, volRatio
+  };
+}
+
+// ===== DATA FETCHING (via local server to avoid CORS) =====
+const API_BASE = window.location.origin;
+
+async function fetchTwelveData(ticker) {
+  const interval = TIMEFRAME === 'weekly' ? '1week' : '1day';
+  const url = `${API_BASE}/api/price?symbol=${ticker}&interval=${interval}`;
+
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Server returned status ${resp.status}. Is server.py running?`);
+  const data = await resp.json();
+
+  if (data.error) throw new Error(data.message || 'API error');
+  if (data.code === 401) throw new Error('Invalid Twelve Data API key. Edit the key in server.py and restart.');
+  if (data.code === 429) throw new Error('API rate limit reached. Free tier allows 8 requests/minute. Wait a moment and try again.');
+  if (data.code === 400 || data.code === 404 || data.status === 'error') throw new Error(data.message || `Ticker "${ticker}" not found`);
+  if (!data.values || data.values.length === 0) throw new Error(`No data returned for ${ticker}`);
+
+  const entries = data.values.slice().reverse();
+
+  const dates = [], opens = [], highs = [], lows = [], closes = [], volumes = [];
+  for (const e of entries) {
+    if (!e.close) continue;
+    dates.push(e.datetime.split(' ')[0]);
+    opens.push(parseFloat(e.open));
+    highs.push(parseFloat(e.high));
+    lows.push(parseFloat(e.low));
+    closes.push(parseFloat(e.close));
+    volumes.push(parseInt(e.volume) || 0);
+  }
+
+  if (closes.length < 30) throw new Error(`Not enough data for ${ticker} (only ${closes.length} data points)`);
+
+  document.getElementById('apiStatus').textContent = 'Connected';
+  document.getElementById('apiStatus').style.color = '#3fb950';
+
+  return {
+    dates, opens, highs, lows, closes, volumes,
+    meta: { symbol: data.meta?.symbol || ticker, name: data.meta?.symbol || ticker, currency: data.meta?.currency || 'USD', exchange: data.meta?.exchange || '' }
+  };
+}
+
+async function fetchNews(ticker) {
+  try {
+    const resp = await fetch(`${API_BASE}/api/news?symbol=${ticker}`);
+    const data = await resp.json();
+    return Array.isArray(data) ? data.slice(0, 8) : [];
+  } catch { return []; }
+}
+
+async function fetchInsider(ticker) {
+  try {
+    const resp = await fetch(`${API_BASE}/api/insider?symbol=${ticker}`);
+    const data = await resp.json();
+    return (data.data || []).slice(0, 10);
+  } catch { return []; }
+}
+
+async function fetchProfile(ticker) {
+  try {
+    const resp = await fetch(`${API_BASE}/api/profile?symbol=${ticker}`);
+    const data = await resp.json();
+    return (data && data.name) ? data : null;
+  } catch { return null; }
+}
+
+// ===== CHART RENDERING =====
+function renderPriceChart(canvasId, data, analysis) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const n = data.dates.length;
+  const labels = data.dates.slice(-120);
+  const sliceStart = n - 120;
+  const closesSlice = data.closes.slice(sliceStart);
+  const sma20Slice = analysis.sma20.slice(sliceStart);
+  const sma50Slice = analysis.sma50.slice(sliceStart);
+  const bbUpperSlice = analysis.bb.upper.slice(sliceStart);
+  const bbLowerSlice = analysis.bb.lower.slice(sliceStart);
+
+  // Find buy/sell signal points on chart
+  const buyPoints = [], sellPoints = [];
+  for (let i = 1; i < closesSlice.length; i++) {
+    const prevMACD = analysis.macd.macdLine[sliceStart + i - 1];
+    const currMACD = analysis.macd.macdLine[sliceStart + i];
+    const prevSig = analysis.macd.signalLine[sliceStart + i - 1];
+    const currSig = analysis.macd.signalLine[sliceStart + i];
+    if (prevMACD !== null && currMACD !== null && prevSig !== null && currSig !== null) {
+      if (prevMACD <= prevSig && currMACD > currSig) buyPoints.push({ x: labels[i], y: closesSlice[i] });
+      if (prevMACD >= prevSig && currMACD < currSig) sellPoints.push({ x: labels[i], y: closesSlice[i] });
+    }
+  }
+
+  // Support / Resistance lines as annotations
+  const srAnnotations = [];
+  analysis.sr.supports.slice(0, 2).forEach(s => {
+    srAnnotations.push(s.price);
+  });
+  analysis.sr.resistances.slice(0, 2).forEach(r => {
+    srAnnotations.push(r.price);
+  });
+
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Price', data: closesSlice, borderColor: CHART_COLORS.price, borderWidth: 2, pointRadius: 0, fill: false, tension: 0.1, order: 1 },
+        { label: 'SMA 20', data: sma20Slice, borderColor: CHART_COLORS.sma20, borderWidth: 1.5, pointRadius: 0, fill: false, borderDash: [4, 2], order: 2 },
+        { label: 'SMA 50', data: sma50Slice, borderColor: CHART_COLORS.sma50, borderWidth: 1.5, pointRadius: 0, fill: false, borderDash: [4, 2], order: 3 },
+        { label: 'BB Upper', data: bbUpperSlice, borderColor: CHART_COLORS.bbUpper, borderWidth: 1, pointRadius: 0, fill: false, order: 4 },
+        { label: 'BB Lower', data: bbLowerSlice, borderColor: CHART_COLORS.bbLower, borderWidth: 1, pointRadius: 0, fill: '-1', backgroundColor: CHART_COLORS.bbFill, order: 5 },
+        { label: 'Buy Signal', data: labels.map(l => { const p = buyPoints.find(b => b.x === l); return p ? p.y : null; }), pointStyle: 'triangle', pointRadius: 10, pointBackgroundColor: '#3fb950', borderColor: '#3fb950', showLine: false, order: 0 },
+        { label: 'Sell Signal', data: labels.map(l => { const p = sellPoints.find(b => b.x === l); return p ? p.y : null; }), pointStyle: 'triangle', pointRadius: 10, pointRotation: 180, pointBackgroundColor: '#f85149', borderColor: '#f85149', showLine: false, order: 0 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true, position: 'top', labels: { color: '#8b949e', font: { size: 11 }, usePointStyle: true, padding: 12 } },
+        tooltip: {
+          mode: 'index', intersect: false,
+          callbacks: { label: ctx => ctx.dataset.label + ': $' + (ctx.parsed.y?.toFixed(2) || '') }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 12, font: { size: 10 } }, grid: { color: 'rgba(48,54,61,0.3)' } },
+        y: { ticks: { color: '#8b949e', font: { size: 10 }, callback: v => '$' + v.toFixed(0) }, grid: { color: 'rgba(48,54,61,0.3)' } }
+      },
+      interaction: { mode: 'nearest', axis: 'x', intersect: false }
+    }
+  });
+}
+
+function renderVolumeChart(canvasId, data) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const n = data.dates.length;
+  const labels = data.dates.slice(-120);
+  const sliceStart = n - 120;
+  const volSlice = data.volumes.slice(sliceStart);
+  const closeSlice = data.closes.slice(sliceStart);
+  const colors = volSlice.map((v, i) => i === 0 ? CHART_COLORS.volume : (closeSlice[i] >= closeSlice[i - 1] ? CHART_COLORS.volUp : CHART_COLORS.volDown));
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ label: 'Volume', data: volSlice, backgroundColor: colors, borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => 'Vol: ' + (ctx.parsed.y / 1e6).toFixed(1) + 'M' } } },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 12, font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { color: '#8b949e', font: { size: 10 }, callback: v => (v / 1e6).toFixed(0) + 'M' }, grid: { color: 'rgba(48,54,61,0.3)' } }
+      }
+    }
+  });
+}
+
+function renderRSIChart(canvasId, data, analysis) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const n = data.dates.length;
+  const labels = data.dates.slice(-120);
+  const sliceStart = n - 120;
+  const rsiSlice = analysis.rsi.slice(sliceStart);
+
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'RSI', data: rsiSlice, borderColor: CHART_COLORS.rsi, borderWidth: 2, pointRadius: 0, fill: false, tension: 0.2 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        annotation: { annotations: {} }
+      },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 12, font: { size: 10 } }, grid: { display: false } },
+        y: {
+          min: 0, max: 100,
+          ticks: { color: '#8b949e', font: { size: 10 }, stepSize: 10 },
+          grid: { color: ctx2 => [30, 70].includes(ctx2.tick.value) ? 'rgba(248,81,73,0.3)' : 'rgba(48,54,61,0.2)' }
+        }
+      }
+    },
+    plugins: [{
+      id: 'rsiZones',
+      beforeDraw(chart) {
+        const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+        // Overbought zone
+        ctx.fillStyle = 'rgba(248,81,73,0.08)';
+        ctx.fillRect(left, y.getPixelForValue(70), right - left, y.getPixelForValue(100) - y.getPixelForValue(70));
+        // Oversold zone
+        ctx.fillStyle = 'rgba(63,185,80,0.08)';
+        ctx.fillRect(left, y.getPixelForValue(0), right - left, y.getPixelForValue(30) - y.getPixelForValue(0));
+        // Lines
+        ctx.strokeStyle = 'rgba(248,81,73,0.4)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(left, y.getPixelForValue(70)); ctx.lineTo(right, y.getPixelForValue(70)); ctx.stroke();
+        ctx.strokeStyle = 'rgba(63,185,80,0.4)';
+        ctx.beginPath(); ctx.moveTo(left, y.getPixelForValue(30)); ctx.lineTo(right, y.getPixelForValue(30)); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }]
+  });
+}
+
+function renderMACDChart(canvasId, data, analysis) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const n = data.dates.length;
+  const labels = data.dates.slice(-120);
+  const sliceStart = n - 120;
+  const macdSlice = analysis.macd.macdLine.slice(sliceStart);
+  const sigSlice = analysis.macd.signalLine.slice(sliceStart);
+  const histSlice = analysis.macd.histogram.slice(sliceStart);
+  const histColors = histSlice.map(v => v >= 0 ? 'rgba(63,185,80,0.6)' : 'rgba(248,81,73,0.6)');
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { type: 'line', label: 'MACD', data: macdSlice, borderColor: CHART_COLORS.macdLine, borderWidth: 1.5, pointRadius: 0, fill: false, order: 1 },
+        { type: 'line', label: 'Signal', data: sigSlice, borderColor: CHART_COLORS.signalLine, borderWidth: 1.5, pointRadius: 0, fill: false, borderDash: [3, 2], order: 2 },
+        { label: 'Histogram', data: histSlice, backgroundColor: histColors, borderWidth: 0, order: 3 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: true, position: 'top', labels: { color: '#8b949e', font: { size: 10 }, usePointStyle: true, padding: 8 } } },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 12, font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { color: '#8b949e', font: { size: 10 } }, grid: { color: 'rgba(48,54,61,0.3)' } }
+      }
+    }
+  });
+}
+
+// ===== REPORT BUILDING =====
+function buildReport(ticker, data, analysis, news, insider, profile) {
+  const n = data.closes.length;
+  const current = data.closes[n - 1];
+  const prev = data.closes[n - 2];
+  const change = current - prev;
+  const changePct = (change / prev * 100);
+  const companyName = profile?.name || ticker;
+  const uid = ticker.replace(/[^a-zA-Z0-9]/g, '');
+  // 52-week stats
+  const high52 = Math.max(...data.highs);
+  const low52 = Math.min(...data.lows);
+  const fromHigh = ((current - high52) / high52 * 100).toFixed(1);
+  const fromLow = ((current - low52) / low52 * 100).toFixed(1);
+  const avgVolume = data.volumes.filter(v => v > 0).slice(-20).reduce((a, b) => a + b, 0) / 20;
+
+  let html = `<div class="ticker-report" id="report-${uid}">`;
+
+  // Header
+  html += `<div class="ticker-header">
+    <div><span class="ticker-symbol">${ticker}</span><span class="ticker-name">${companyName}${profile?.finnhubIndustry ? ' &middot; ' + profile.finnhubIndustry : ''}</span></div>
+    <div class="ticker-price">
+      <div class="price">$${current.toFixed(2)}</div>
+      <div class="change ${change >= 0 ? 'positive' : 'negative'}">${change >= 0 ? '+' : ''}${change.toFixed(2)} (${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%)</div>
+    </div>
+  </div>
+  <div style="padding:8px 24px;display:flex;gap:24px;flex-wrap:wrap;font-size:12px;color:var(--text-dim);border-bottom:1px solid var(--border);background:rgba(13,17,23,0.3)">
+    <span>52W High: <strong style="color:var(--text)">$${high52.toFixed(2)}</strong> <span style="color:var(--red)">(${fromHigh}%)</span></span>
+    <span>52W Low: <strong style="color:var(--text)">$${low52.toFixed(2)}</strong> <span style="color:var(--green)">(+${fromLow}%)</span></span>
+    <span>Avg Vol (20d): <strong style="color:var(--text)">${(avgVolume/1e6).toFixed(1)}M</strong></span>
+    <span>SMA 200: <strong style="color:var(--text)">$${analysis.sma200[n-1]?.toFixed(2) || 'N/A'}</strong></span>
+    <span>RSI: <strong style="color:${analysis.rsi[n-1] > 70 ? 'var(--red)' : analysis.rsi[n-1] < 30 ? 'var(--green)' : 'var(--text)'}">${analysis.rsi[n-1]?.toFixed(1) || 'N/A'}</strong></span>
+  </div>`;
+
+  // Verdict
+  const v = analysis.verdict;
+  const vIcon = v === 'buy' ? '&#9650;' : v === 'sell' ? '&#9660;' : '&#9654;';
+  const vLabel = v.toUpperCase();
+  html += `<div class="verdict-banner ${v}">
+    <span class="verdict-icon">${vIcon}</span>
+    <span>Overall Signal: <strong>${vLabel}</strong> &mdash; ${analysis.confidence} Confidence</span>
+    <span class="verdict-score">Score: ${analysis.score.toFixed(1)} / 14 (${analysis.pct.toFixed(0)}%)</span>
+  </div>`;
+
+  // Grid
+  html += `<div class="report-grid">`;
+
+  // Price Chart
+  html += `<div class="full-width">
+    <div class="section-title">Interactive Price Chart &mdash; Moving Averages, Bollinger Bands &amp; Buy/Sell Signals</div>
+    <div class="how-to-read" style="margin-bottom:12px">
+      <h4>How to Read This Chart</h4>
+      <div class="legend-item"><div class="legend-color" style="background:#58a6ff"></div> Blue line = price. Look for it crossing above MAs (bullish) or below (bearish).</div>
+      <div class="legend-item"><div class="legend-color" style="background:#d29922"></div> Yellow dashed = 20-day SMA (short-term trend)</div>
+      <div class="legend-item"><div class="legend-color" style="background:#bc8cff"></div> Purple dashed = 50-day SMA (medium-term trend)</div>
+      <div class="legend-item"><div class="legend-color" style="background:rgba(63,185,80,0.6)"></div><div class="legend-color" style="background:rgba(248,81,73,0.6)"></div> Green/Red bands = Bollinger Bands. Price near lower band = potential buy. Upper band = potential sell.</div>
+      <div class="legend-item"><span style="color:#3fb950;font-size:16px">&#9650;</span> Green triangle = Buy signal (MACD crossover up)</div>
+      <div class="legend-item"><span style="color:#f85149;font-size:16px">&#9660;</span> Red triangle = Sell signal (MACD crossover down)</div>
+    </div>
+    <div class="chart-container"><canvas id="priceChart-${uid}"></canvas></div>
+  </div>`;
+
+  // Volume Chart
+  html += `<div>
+    <div class="section-title">Volume Analysis</div>
+    <div class="chart-container small"><canvas id="volChart-${uid}"></canvas></div>
+    <div style="margin-top:8px;font-size:12px;color:var(--text-dim)">Green bars = up days, Red bars = down days. Current volume is <strong style="color:var(--text)">${analysis.volRatio.toFixed(1)}x</strong> the 20-day average.</div>
+  </div>`;
+
+  // RSI Chart
+  html += `<div>
+    <div class="section-title">RSI (Relative Strength Index)</div>
+    <div class="chart-container small"><canvas id="rsiChart-${uid}"></canvas></div>
+    <div style="margin-top:8px;font-size:12px;color:var(--text-dim)">Above 70 (red zone) = overbought/sell. Below 30 (green zone) = oversold/buy. Current: <strong style="color:var(--text)">${analysis.rsi[n-1]?.toFixed(1) || 'N/A'}</strong></div>
+  </div>`;
+
+  // MACD Chart
+  html += `<div>
+    <div class="section-title">MACD</div>
+    <div class="chart-container small"><canvas id="macdChart-${uid}"></canvas></div>
+    <div style="margin-top:8px;font-size:12px;color:var(--text-dim)">Blue line crossing above orange = buy signal. Below = sell signal. Green/red bars show momentum strength.</div>
+  </div>`;
+
+  // Support / Resistance
+  html += `<div>
+    <div class="section-title">Support &amp; Resistance Levels</div>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px">Key price levels where the stock has historically bounced (support) or stalled (resistance).</p>`;
+  analysis.sr.resistances.slice().reverse().forEach((r, i) => {
+    const dist = ((r.price - current) / current * 100).toFixed(1);
+    html += `<div class="level-bar"><span class="label negative">R${analysis.sr.resistances.length - i}</span><div class="bar resistance-bar" style="width:${Math.min(100, 30 + r.count * 15)}%"></div><span class="price-tag negative">$${r.price.toFixed(2)} (+${dist}%)</span></div>`;
+  });
+  html += `<div class="level-bar"><span class="label" style="color:var(--blue)">NOW</span><div class="bar current-bar" style="width:100%"></div><span class="price-tag" style="color:var(--blue)">$${current.toFixed(2)}</span></div>`;
+  analysis.sr.supports.forEach((s, i) => {
+    const dist = ((current - s.price) / current * 100).toFixed(1);
+    html += `<div class="level-bar"><span class="label positive">S${i + 1}</span><div class="bar support-bar" style="width:${Math.min(100, 30 + s.count * 15)}%"></div><span class="price-tag positive">$${s.price.toFixed(2)} (-${dist}%)</span></div>`;
+  });
+  html += `</div>`;
+
+  // Indicator Signals Table
+  html += `<div>
+    <div class="section-title">Technical Indicator Signals</div>
+    <table class="ind-table">
+      <tr><th>Indicator</th><th>Value</th><th>Signal</th></tr>`;
+  analysis.signals.forEach(s => {
+    html += `<tr><td>${s.name}<div style="font-size:11px;color:var(--text-dim)">${s.detail}</div></td><td>${s.value}</td><td><span class="signal-badge ${s.signal}">${s.signal}</span></td></tr>`;
+  });
+  html += `</table></div>`;
+
+  // Risk / Reward
+  html += `<div>
+    <div class="section-title">Risk / Reward Analysis</div>
+    <div class="rr-grid">
+      <div class="rr-card"><div class="label">Stop Loss (Support)</div><div class="value positive">$${analysis.risk.support.toFixed(2)}</div><div style="font-size:11px;color:var(--text-dim);margin-top:4px">-${(analysis.risk.risk / current * 100).toFixed(1)}% risk</div></div>
+      <div class="rr-card"><div class="label">Target (Resistance)</div><div class="value negative">$${analysis.risk.resistance.toFixed(2)}</div><div style="font-size:11px;color:var(--text-dim);margin-top:4px">+${(analysis.risk.reward / current * 100).toFixed(1)}% reward</div></div>
+      <div class="rr-card"><div class="label">Risk:Reward Ratio</div><div class="value" style="color:var(--blue)">1:${analysis.risk.ratio}</div><div style="font-size:11px;color:var(--text-dim);margin-top:4px">${parseFloat(analysis.risk.ratio) >= 2 ? 'Favorable' : parseFloat(analysis.risk.ratio) >= 1 ? 'Acceptable' : 'Unfavorable'}</div></div>
+    </div>
+    <div style="margin-top:12px;font-size:12px;color:var(--text-dim)">
+      <strong style="color:var(--text)">How to use:</strong> Set your stop loss near the support level ($${analysis.risk.support.toFixed(2)}) and take profit near resistance ($${analysis.risk.resistance.toFixed(2)}). A ratio above 2:1 is generally considered favorable for a trade.
+    </div>
+  </div>`;
+
+  // Analysis Summary
+  html += `<div>
+    <div class="section-title">Analysis Summary</div>
+    <div class="analysis-text">`;
+  const bullCount = analysis.signals.filter(s => s.signal === 'buy').length;
+  const bearCount = analysis.signals.filter(s => s.signal === 'sell').length;
+  const neutralCount = analysis.signals.filter(s => s.signal === 'neutral').length;
+  const rsiVal = analysis.rsi[n-1];
+  const macdHist = analysis.macd.histogram[n-1];
+  const bb = analysis.bb;
+
+  html += `<p><strong>${ticker}</strong> is showing <strong style="color:var(--green)">${bullCount} bullish</strong>, <strong style="color:var(--red)">${bearCount} bearish</strong>, and <strong style="color:var(--yellow)">${neutralCount} neutral</strong> signals out of ${analysis.signals.length} indicators analyzed.</p>`;
+
+  // Trend context
+  const aboveSMA200 = analysis.sma200[n-1] && current > analysis.sma200[n-1];
+  const aboveSMA50 = analysis.sma50[n-1] && current > analysis.sma50[n-1];
+  html += `<p><strong>Trend:</strong> The stock is trading `;
+  if (aboveSMA200 && aboveSMA50) html += `above both the 50-day and 200-day moving averages, confirming a <strong style="color:var(--green)">bullish trend</strong>. `;
+  else if (!aboveSMA200 && !aboveSMA50) html += `below both the 50-day and 200-day moving averages, indicating a <strong style="color:var(--red)">bearish trend</strong>. `;
+  else html += `in a <strong style="color:var(--yellow)">mixed trend</strong> (between key moving averages). `;
+  html += `Price is ${fromHigh}% from its 52-week high ($${high52.toFixed(2)}) and +${fromLow}% from its 52-week low ($${low52.toFixed(2)}).</p>`;
+
+  // Momentum
+  html += `<p><strong>Momentum:</strong> `;
+  if (rsiVal < 30) html += `RSI at ${rsiVal.toFixed(1)} is in <strong style="color:var(--green)">oversold</strong> territory — watch for a potential bounce. `;
+  else if (rsiVal > 70) html += `RSI at ${rsiVal.toFixed(1)} is in <strong style="color:var(--red)">overbought</strong> territory — be cautious of a pullback. `;
+  else html += `RSI at ${rsiVal.toFixed(1)} is in neutral territory. `;
+  if (macdHist > 0) html += `MACD histogram is positive (momentum rising). `;
+  else if (macdHist < 0) html += `MACD histogram is negative (momentum falling). `;
+  html += `</p>`;
+
+  // Actionable guidance
+  if (analysis.verdict === 'buy') {
+    html += `<p><strong style="color:var(--green)">Action Plan (Bullish):</strong></p>`;
+    html += `<p>&#8226; <strong>Entry:</strong> Current price ($${current.toFixed(2)}) or on a pullback to the 20-day SMA ($${analysis.sma20[n-1]?.toFixed(2) || 'N/A'})<br>`;
+    html += `&#8226; <strong>Stop Loss:</strong> Below nearest support at $${analysis.risk.support.toFixed(2)} (-${(analysis.risk.risk / current * 100).toFixed(1)}%)<br>`;
+    html += `&#8226; <strong>Target 1:</strong> Nearest resistance at $${analysis.risk.resistance.toFixed(2)} (+${(analysis.risk.reward / current * 100).toFixed(1)}%)<br>`;
+    html += `&#8226; <strong>Target 2:</strong> 52-week high at $${high52.toFixed(2)} (+${(-(parseFloat(fromHigh))).toFixed(1)}%)</p>`;
+  } else if (analysis.verdict === 'sell') {
+    html += `<p><strong style="color:var(--red)">Action Plan (Bearish):</strong></p>`;
+    html += `<p>&#8226; <strong>If holding:</strong> Consider taking profits or tightening stops to $${analysis.risk.resistance.toFixed(2)}<br>`;
+    html += `&#8226; <strong>If short:</strong> Target nearest support at $${analysis.risk.support.toFixed(2)} (-${(analysis.risk.risk / current * 100).toFixed(1)}%)<br>`;
+    html += `&#8226; <strong>Stop Loss (short):</strong> Above resistance at $${analysis.risk.resistance.toFixed(2)}<br>`;
+    html += `&#8226; <strong>Wait for:</strong> RSI to drop below 30 or MACD bullish crossover before re-entering long</p>`;
+  } else {
+    html += `<p><strong style="color:var(--yellow)">Action Plan (Neutral/Wait):</strong></p>`;
+    html += `<p>&#8226; <strong>Signals are conflicting</strong> — the stock may be consolidating in a range<br>`;
+    html += `&#8226; <strong>Buy trigger:</strong> Break above resistance at $${analysis.risk.resistance.toFixed(2)} on strong volume<br>`;
+    html += `&#8226; <strong>Sell trigger:</strong> Break below support at $${analysis.risk.support.toFixed(2)} on strong volume<br>`;
+    html += `&#8226; <strong>Best approach:</strong> Wait for a clearer signal or use a smaller position size</p>`;
+  }
+
+  html += `<p style="font-size:12px;color:var(--text-dim);margin-top:8px"><em>Disclaimer: This is a technical analysis tool for educational purposes only. Always do your own research and consider your risk tolerance before making trading decisions. Past performance does not guarantee future results.</em></p>`;
+  html += `</div></div>`;
+
+  // Finviz Section
+  html += `<div class="full-width" style="background:rgba(13,17,23,0.5)">
+    <div class="section-title" style="display:flex;align-items:center;gap:8px">
+      Finviz Data
+      <a href="https://finviz.com/quote.ashx?t=${ticker}" target="_blank" style="font-size:11px;color:var(--blue);font-weight:400;text-decoration:none">(open full page &rarr;)</a>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
+      <div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:4px">Daily Chart with TA Overlays</div>
+        <a href="https://finviz.com/quote.ashx?t=${ticker}" target="_blank">
+          <img src="https://finviz.com/chart.ashx?t=${ticker}&ty=c&ta=1&p=d&s=l" alt="${ticker} Daily" style="width:100%;border-radius:6px;border:1px solid var(--border)" onerror="this.parentElement.innerHTML='<span style=color:var(--text-dim)>Chart unavailable</span>'">
+        </a>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:4px">Weekly Chart with TA Overlays</div>
+        <a href="https://finviz.com/quote.ashx?t=${ticker}" target="_blank">
+          <img src="https://finviz.com/chart.ashx?t=${ticker}&ty=c&ta=1&p=w&s=l" alt="${ticker} Weekly" style="width:100%;border-radius:6px;border:1px solid var(--border)" onerror="this.parentElement.innerHTML='<span style=color:var(--text-dim)>Chart unavailable</span>'">
+        </a>
+      </div>
+    </div>
+    <div style="font-size:12px;color:var(--text-dim)">Charts courtesy of Finviz.com &mdash; showing candlesticks, SMA overlays, volume bars, and pattern recognition annotations. Click any chart to view the full interactive page with screener data, fundamentals, insider trades, and more.</div>
+  </div>`;
+
+  // News
+  html += `<div>
+    <div class="section-title">Recent News</div>`;
+  if (news.length > 0) {
+    news.forEach(n => {
+      const date = new Date(n.datetime * 1000).toLocaleDateString();
+      html += `<div class="news-item"><a href="${n.url}" target="_blank">${n.headline}</a><div class="news-meta">${n.source} &middot; ${date}</div></div>`;
+    });
+  } else {
+    html += `<p style="color:var(--text-dim);font-size:13px">Add a free Finnhub API key above to see recent news for this ticker.</p>`;
+  }
+  html += `</div>`;
+
+  // Insider
+  html += `<div>
+    <div class="section-title">Insider Transactions</div>`;
+  if (insider.length > 0) {
+    // Finnhub transaction codes: P=Purchase, S=Sale, A=Grant/Award, M=Exercise, etc.
+    const txCodeMap = { 'P': 'Purchase', 'S': 'Sale', 'A': 'Award', 'M': 'Exercise/Conversion', 'G': 'Gift', 'F': 'Tax Payment', 'C': 'Conversion', 'X': 'Exercise', 'J': 'Other', 'W': 'Expiration' };
+    insider.forEach(t => {
+      const code = t.transactionCode || '';
+      const type = txCodeMap[code] || t.transactionType || code || 'N/A';
+      const isBuy = code === 'P' || type.toLowerCase().includes('purchase');
+      const isSell = code === 'S' || type.toLowerCase().includes('sale');
+      const color = isBuy ? 'positive' : isSell ? 'negative' : '';
+      const shares = t.change ? Math.abs(t.change).toLocaleString() + ' shares' : (t.share ? Math.abs(t.share).toLocaleString() + ' shares' : '');
+      const price = t.transactionPrice ? ' @ $' + t.transactionPrice.toFixed(2) : '';
+      html += `<div class="insider-row">
+        <span>${t.name || 'Unknown'}</span>
+        <span class="${color}" style="font-weight:500">${type} ${shares}${price}</span>
+        <span>${t.transactionDate || t.filingDate || ''}</span>
+      </div>`;
+    });
+  } else {
+    html += `<p style="color:var(--text-dim);font-size:13px">Add a free Finnhub API key above to see insider trading activity.</p>`;
+  }
+  html += `</div>`;
+
+  html += `</div>`; // close report-grid
+
+  // Export bar
+  html += `<div class="export-bar">
+    <button class="btn btn-secondary" onclick="exportPDF('${uid}','${ticker}')">Export PDF</button>
+  </div>`;
+
+  html += `</div>`; // close ticker-report
+  return { html, uid };
+}
+
+// ===== PDF EXPORT =====
+async function exportPDF(uid, ticker) {
+  const el = document.getElementById(`report-${uid}`);
+  if (!el) return;
+  const loadEl = document.getElementById('loading');
+  const loadText = document.getElementById('loadingText');
+  loadEl.classList.add('active');
+  loadText.textContent = `Generating PDF for ${ticker}...`;
+  try {
+    const canvas = await html2canvas(el, { backgroundColor: '#0d1117', scale: 1.5, useCORS: true, logging: false });
+    const imgData = canvas.toDataURL('image/png');
+    const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pdfWidth = pdf.internal.pageSize.getWidth();
+    const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+    let heightLeft = pdfHeight;
+    let position = 0;
+    pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pdfHeight);
+    heightLeft -= pdf.internal.pageSize.getHeight();
+    while (heightLeft > 0) {
+      position -= pdf.internal.pageSize.getHeight();
+      pdf.addPage();
+      pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pdfHeight);
+      heightLeft -= pdf.internal.pageSize.getHeight();
+    }
+    pdf.save(`${ticker}_Technical_Analysis.pdf`);
+  } catch (e) { console.error(e); alert('PDF export failed: ' + e.message); }
+  loadEl.classList.remove('active');
+}
+
+// ===== MAIN =====
+async function runAnalysis() {
+  const input = document.getElementById('tickerInput').value.trim();
+  if (!input) return;
+  const tickers = input.split(',').map(t => t.trim().toUpperCase()).filter(t => t.length > 0);
+  if (tickers.length === 0) return;
+
+  const loadEl = document.getElementById('loading');
+  const loadText = document.getElementById('loadingText');
+  loadEl.classList.add('active');
+  document.getElementById('emptyState')?.remove();
+
+  const resultsDiv = document.getElementById('results');
+  resultsDiv.innerHTML = '';
+
+  for (let i = 0; i < tickers.length; i++) {
+    const ticker = tickers[i];
+    loadText.textContent = `Analyzing ${ticker} (${i + 1}/${tickers.length})...`;
+
+    try {
+      // Fetch data
+      loadText.textContent = `Fetching price data for ${ticker}...`;
+      const data = await fetchTwelveData(ticker);
+
+      loadText.textContent = `Fetching news & insider data for ${ticker}...`;
+      const [news, insider, profile] = await Promise.all([
+        fetchNews(ticker), fetchInsider(ticker), fetchProfile(ticker)
+      ]);
+      // Use Yahoo meta for company name if Finnhub profile unavailable
+      if (!profile && data.meta?.name) {
+        // Create a minimal profile object from Yahoo data
+        var profileData = { name: data.meta.name, finnhubIndustry: data.meta.exchange };
+      } else {
+        var profileData = profile;
+      }
+
+      // Run analysis
+      loadText.textContent = `Running technical analysis on ${ticker}...`;
+      const analysis = generateSignals(data.closes, data.volumes, data.highs, data.lows, data.dates);
+
+      // Build report
+      const { html, uid } = buildReport(ticker, data, analysis, news, insider, profileData);
+      resultsDiv.insertAdjacentHTML('beforeend', html);
+
+      // Render charts (must happen after DOM insert)
+      renderPriceChart(`priceChart-${uid}`, data, analysis);
+      renderVolumeChart(`volChart-${uid}`, data);
+      renderRSIChart(`rsiChart-${uid}`, data, analysis);
+      renderMACDChart(`macdChart-${uid}`, data, analysis);
+
+      // Pause between tickers to respect rate limits (8 req/min on free tier)
+      if (i < tickers.length - 1) {
+        loadText.textContent = `Waiting briefly for rate limit before next ticker...`;
+        await new Promise(r => setTimeout(r, 8000));
+      }
+    } catch (e) {
+      resultsDiv.insertAdjacentHTML('beforeend', `
+        <div class="ticker-report" style="padding:24px">
+          <h3 style="color:var(--red)">${ticker} - Error</h3>
+          <p style="color:var(--text-dim);margin-top:8px">${e.message}</p>
+        </div>
+      `);
+    }
+  }
+
+  loadEl.classList.remove('active');
+}
+
+function clearResults() {
+  document.getElementById('results').innerHTML = `
+    <div class="empty-state" id="emptyState">
+      <div class="icon">&#128200;</div>
+      <h2>Enter tickers above to begin analysis</h2>
+      <p>Get technical analysis with buy/sell signals, charts, news, and insider activity</p>
+    </div>`;
+}
+
+// Enter key
+document.getElementById('tickerInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runAnalysis();
+});
+</script>
+</body>
+</html>
