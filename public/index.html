@@ -86,6 +86,39 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .verdict-icon { font-size:32px; }
 .verdict-score { margin-left:auto; font-size:14px; font-weight:400; color:var(--text-dim); }
 
+/* V3 Signal Panel — wraps the v3 SignalGenerator output */
+.v3-panel { border-bottom:1px solid var(--border); background:linear-gradient(180deg, rgba(31,111,235,0.04), transparent); }
+.v3-panel-header { padding:14px 24px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; border-bottom:1px solid var(--border); font-size:13px; }
+.v3-panel-header .v3-tag { font-size:10px; font-weight:700; letter-spacing:1px; color:var(--blue); padding:3px 8px; border:1px solid var(--blue); border-radius:4px; }
+.v3-verdict-pill { font-size:14px; font-weight:700; padding:6px 14px; border-radius:20px; text-transform:uppercase; letter-spacing:0.5px; }
+.v3-verdict-pill.buy  { background:rgba(63,185,80,0.18);  color:var(--green);  border:1px solid var(--green); }
+.v3-verdict-pill.sell { background:rgba(248,81,73,0.18);  color:var(--red);    border:1px solid var(--red); }
+.v3-verdict-pill.hold { background:rgba(210,153,34,0.18); color:var(--yellow); border:1px solid var(--yellow); }
+.v3-meta { color:var(--text-dim); font-size:12px; }
+.v3-meta strong { color:var(--text); font-weight:600; }
+.v3-panel-grid { display:grid; grid-template-columns:1fr 1.2fr; gap:0; }
+.v3-panel-grid > * { padding:18px 24px; border-bottom:1px solid var(--border); }
+.v3-panel-grid > *:first-child { border-right:1px solid var(--border); }
+.v3-card-title { font-size:12px; font-weight:600; color:var(--blue); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:12px; }
+.v3-levels { width:100%; font-size:13px; border-collapse:collapse; }
+.v3-levels td { padding:6px 0; border-bottom:1px solid rgba(48,54,61,0.5); }
+.v3-levels td:first-child { color:var(--text-dim); }
+.v3-levels td:last-child  { text-align:right; font-weight:600; font-family:'SF Mono', Menlo, monospace; }
+.v3-levels td.price-buy   { color:var(--green); }
+.v3-levels td.price-sell  { color:var(--red); }
+.v3-breakdown { width:100%; font-size:12px; border-collapse:collapse; }
+.v3-breakdown td { padding:5px 0; }
+.v3-breakdown .v3-bar-cell { width:55%; padding-right:10px; }
+.v3-breakdown .v3-score-cell { text-align:right; font-family:'SF Mono', Menlo, monospace; color:var(--text-dim); width:40px; }
+.v3-bar-track { background:rgba(88,166,255,0.10); border-radius:3px; height:8px; overflow:hidden; }
+.v3-bar-fill  { background:linear-gradient(90deg, var(--blue), var(--purple)); height:100%; }
+.v3-bar-fill.zero { background:rgba(139,148,158,0.3); }
+.v3-history-wrap { padding:18px 24px; border-bottom:1px solid var(--border); }
+.v3-history-wrap canvas { max-height:200px; }
+.v3-reason { padding:14px 24px; font-size:12px; color:var(--text-dim); border-bottom:1px solid var(--border); line-height:1.5; }
+.v3-reason strong { color:var(--text); }
+.v3-error { padding:14px 24px; font-size:13px; color:var(--yellow); border-bottom:1px solid var(--border); background:rgba(210,153,34,0.06); }
+
 /* Grid layout */
 .report-grid { display:grid; grid-template-columns:1fr 1fr; gap:0; }
 .report-grid > * { border-bottom:1px solid var(--border); padding:20px 24px; }
@@ -573,6 +606,156 @@ async function fetchProfile(ticker) {
   } catch { return null; }
 }
 
+// v3 confluence signal (sidecar wrapping signal_generator.py from v3 build)
+async function fetchV3Signal(ticker, history = 60) {
+  try {
+    const resp = await fetch(`${API_BASE}/api/signal?symbol=${ticker}&history=${history}`);
+    const data = await resp.json();
+    if (data && data.error) return { error: true, message: data.message || 'sidecar error' };
+    return data;
+  } catch (e) {
+    return { error: true, message: 'Could not reach v3 signal sidecar. Run signal_sidecar/start_sidecar.sh.' };
+  }
+}
+
+// v3 panel — verdict + score, levels, per-engine breakdown, reason
+function renderV3Panel(uid, sig) {
+  if (!sig || sig.error) {
+    return `<div class="v3-panel">
+      <div class="v3-panel-header">
+        <span class="v3-tag">V3 SIGNAL</span>
+        <span class="v3-meta">Unavailable</span>
+      </div>
+      <div class="v3-error">${sig?.message || 'No signal data returned.'}</div>
+    </div>`;
+  }
+  const verdict = (sig.verdict || 'HOLD').toLowerCase();
+  const fmt$  = v => (v == null ? '—' : '$' + Number(v).toFixed(2));
+  const fmtN  = v => (v == null ? '—' : Number(v).toLocaleString());
+  const score = sig.confluence_score == null ? 0 : Number(sig.confluence_score);
+  const minSc = sig.min_score == null ? 3.5 : Number(sig.min_score);
+  const isBuy = verdict === 'buy';
+
+  let levelsHtml = `<table class="v3-levels">
+    <tr><td>Entry</td><td>${fmt$(sig.levels?.entry)}</td></tr>
+    <tr><td>Stop loss</td><td class="price-sell">${fmt$(sig.levels?.stop)}</td></tr>
+    <tr><td>Target 1</td><td class="price-buy">${fmt$(sig.levels?.target_1)}</td></tr>
+    <tr><td>Target 2</td><td class="price-buy">${fmt$(sig.levels?.target_2)}</td></tr>
+    <tr><td>Target 3</td><td class="price-buy">${fmt$(sig.levels?.target_3)}</td></tr>
+    <tr><td>Risk / reward</td><td>${sig.levels?.rr == null ? '—' : sig.levels.rr.toFixed(2) + ' R'}</td></tr>
+    <tr><td>Position size</td><td>${fmtN(sig.position?.shares)} sh &middot; ${fmt$(sig.position?.dollars)}</td></tr>
+  </table>`;
+
+  // Score scale: pieces are 0..1.5 in v3, normalize to 100% bar width.
+  const breakdown = (sig.breakdown || []).filter(b => Math.abs(b.score || 0) > 0.001);
+  const breakdownHtml = breakdown.length
+    ? `<table class="v3-breakdown">${breakdown.map(b => {
+        const pct = Math.min(100, Math.max(0, (b.score / 1.5) * 100));
+        return `<tr>
+          <td>${b.label}</td>
+          <td class="v3-bar-cell"><div class="v3-bar-track"><div class="v3-bar-fill" style="width:${pct}%"></div></div></td>
+          <td class="v3-score-cell">${b.score.toFixed(2)}</td>
+        </tr>`;
+      }).join('')}</table>`
+    : `<div style="color:var(--text-dim);font-size:12px">No engines contributed to score.</div>`;
+
+  const tier = sig.tier || sig.position?.tier || '—';
+  const setup = sig.setup_type || '—';
+  const conf  = sig.confidence == null ? '—' : sig.confidence + '%';
+
+  return `<div class="v3-panel">
+    <div class="v3-panel-header">
+      <span class="v3-tag">V3 SIGNAL</span>
+      <span class="v3-verdict-pill ${verdict}">${(sig.verdict || 'HOLD').toUpperCase()}</span>
+      <span class="v3-meta"><strong>${sig.signal_type || ''}</strong> &middot; direction <strong>${sig.direction || ''}</strong></span>
+      <span class="v3-meta">Confluence <strong>${score.toFixed(2)}</strong> / threshold ${minSc.toFixed(2)}</span>
+      <span class="v3-meta">Tier <strong>${tier}</strong></span>
+      <span class="v3-meta">EWT confidence <strong>${conf}</strong></span>
+      <span class="v3-meta" style="margin-left:auto">Setup <strong>${setup}</strong></span>
+    </div>
+    <div class="v3-panel-grid">
+      <div>
+        <div class="v3-card-title">Trade Levels (v3)</div>
+        ${levelsHtml}
+      </div>
+      <div>
+        <div class="v3-card-title">Per-Engine Score Breakdown</div>
+        ${breakdownHtml}
+      </div>
+    </div>
+    <div class="v3-history-wrap">
+      <div class="v3-card-title">Signal History (last ${(sig.history || []).length} bars with signals)</div>
+      <canvas id="v3History-${uid}"></canvas>
+      ${(sig.history || []).length === 0 ? '<div style="color:var(--text-dim);font-size:12px;margin-top:6px">No signals fired in the trailing window.</div>' : ''}
+    </div>
+    <div class="v3-reason"><strong>Why:</strong> ${sig.reason || 'No reason supplied.'}</div>
+  </div>`;
+}
+
+// History chart — price line + colored verdict dots
+function renderV3HistoryChart(canvasId, history) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas || !history || history.length === 0) return;
+  const ctx = canvas.getContext('2d');
+  const dotColor = v => v === 'BUY' ? '#3fb950' : v === 'SELL' ? '#f85149' : '#d29922';
+  const labels = history.map(h => h.date);
+  const closes = history.map(h => h.close);
+  const dots   = history.map(h => h.score);
+  const colors = history.map(h => dotColor(h.verdict));
+
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'line',
+          label: 'Close',
+          data: closes,
+          borderColor: '#58a6ff',
+          backgroundColor: 'rgba(88,166,255,0.10)',
+          borderWidth: 2,
+          tension: 0.25,
+          pointRadius: 0,
+          yAxisID: 'y',
+        },
+        {
+          type: 'scatter',
+          label: 'Confluence score',
+          data: dots,
+          backgroundColor: colors,
+          borderColor: colors,
+          pointRadius: 5,
+          yAxisID: 'y1',
+          showLine: false,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#8b949e', font: { size: 11 } } },
+        tooltip: {
+          callbacks: {
+            afterBody: items => {
+              const i = items[0]?.dataIndex;
+              if (i == null || !history[i]) return '';
+              return `Verdict: ${history[i].verdict} (${history[i].type || ''})`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 8 }, grid: { color: 'rgba(48,54,61,0.4)' } },
+        y:  { position: 'left',  ticks: { color: '#58a6ff' }, grid: { color: 'rgba(48,54,61,0.4)' }, title: { display: true, text: 'Close', color: '#58a6ff' } },
+        y1: { position: 'right', ticks: { color: '#bc8cff' }, grid: { drawOnChartArea: false }, title: { display: true, text: 'Score', color: '#bc8cff' } },
+      },
+    },
+  });
+}
+
 // ===== CHART RENDERING =====
 function renderPriceChart(canvasId, data, analysis) {
   const ctx = document.getElementById(canvasId).getContext('2d');
@@ -748,7 +931,7 @@ function renderMACDChart(canvasId, data, analysis) {
 }
 
 // ===== REPORT BUILDING =====
-function buildReport(ticker, data, analysis, news, insider, profile) {
+function buildReport(ticker, data, analysis, news, insider, profile, v3sig) {
   const n = data.closes.length;
   const current = data.closes[n - 1];
   const prev = data.closes[n - 2];
@@ -790,6 +973,9 @@ function buildReport(ticker, data, analysis, news, insider, profile) {
     <span>Overall Signal: <strong>${vLabel}</strong> &mdash; ${analysis.confidence} Confidence</span>
     <span class="verdict-score">Score: ${analysis.score.toFixed(1)} / 14 (${analysis.pct.toFixed(0)}%)</span>
   </div>`;
+
+  // V3 confluence panel — populated from the Python sidecar (signal_generator.py)
+  html += renderV3Panel(uid, v3sig);
 
   // Grid
   html += `<div class="report-grid">`;
@@ -1048,9 +1234,10 @@ async function runAnalysis() {
       loadText.textContent = `Fetching price data for ${ticker}...`;
       const data = await fetchTwelveData(ticker);
 
-      loadText.textContent = `Fetching news & insider data for ${ticker}...`;
-      const [news, insider, profile] = await Promise.all([
-        fetchNews(ticker), fetchInsider(ticker), fetchProfile(ticker)
+      loadText.textContent = `Fetching news, insider data, and v3 signal for ${ticker}...`;
+      const [news, insider, profile, v3sig] = await Promise.all([
+        fetchNews(ticker), fetchInsider(ticker), fetchProfile(ticker),
+        fetchV3Signal(ticker, 60),
       ]);
       // Use Yahoo meta for company name if Finnhub profile unavailable
       if (!profile && data.meta?.name) {
@@ -1065,7 +1252,7 @@ async function runAnalysis() {
       const analysis = generateSignals(data.closes, data.volumes, data.highs, data.lows, data.dates);
 
       // Build report
-      const { html, uid } = buildReport(ticker, data, analysis, news, insider, profileData);
+      const { html, uid } = buildReport(ticker, data, analysis, news, insider, profileData, v3sig);
       resultsDiv.insertAdjacentHTML('beforeend', html);
 
       // Render charts (must happen after DOM insert)
@@ -1073,6 +1260,7 @@ async function runAnalysis() {
       renderVolumeChart(`volChart-${uid}`, data);
       renderRSIChart(`rsiChart-${uid}`, data, analysis);
       renderMACDChart(`macdChart-${uid}`, data, analysis);
+      if (v3sig && !v3sig.error) renderV3HistoryChart(`v3History-${uid}`, v3sig.history || []);
 
       // Pause between tickers to respect rate limits (8 req/min on free tier)
       if (i < tickers.length - 1) {
