@@ -968,11 +968,9 @@ function buildReport(ticker, data, analysis, news, insider, profile, v3sig) {
   const v = analysis.verdict;
   const vIcon = v === 'buy' ? '&#9650;' : v === 'sell' ? '&#9660;' : '&#9654;';
   const vLabel = v.toUpperCase();
-  html += `<div class="verdict-banner ${v}">
-    <span class="verdict-icon">${vIcon}</span>
-    <span>Overall Signal: <strong>${vLabel}</strong> &mdash; ${analysis.confidence} Confidence</span>
-    <span class="verdict-score">Score: ${analysis.score.toFixed(1)} / 14 (${analysis.pct.toFixed(0)}%)</span>
-  </div>`;
+  // Legacy in-page JS scorer banner removed — the V3 panel below replaces it.
+  // (vIcon/vLabel/v retained above so the existing analysis object isn't broken.)
+  void vIcon; void vLabel; void v;
 
   // V3 confluence panel — populated from the Python sidecar (signal_generator.py)
   html += renderV3Panel(uid, v3sig);
