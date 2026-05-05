@@ -643,7 +643,6 @@ function renderV3Panel(uid, sig) {
     <tr><td>Target 2</td><td class="price-buy">${fmt$(sig.levels?.target_2)}</td></tr>
     <tr><td>Target 3</td><td class="price-buy">${fmt$(sig.levels?.target_3)}</td></tr>
     <tr><td>Risk / reward</td><td>${sig.levels?.rr == null ? '—' : sig.levels.rr.toFixed(2) + ' R'}</td></tr>
-    <tr><td>Position size</td><td>${fmtN(sig.position?.shares)} sh &middot; ${fmt$(sig.position?.dollars)}</td></tr>
   </table>`;
 
   // Score scale: pieces are 0..1.5 in v3, normalize to 100% bar width.
